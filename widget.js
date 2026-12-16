@@ -1,8 +1,8 @@
-// いと日和 Ver.1.4 - 中サイズ専用ウィジェット
-// widget-art.json と同じリポジトリに置いて使います。
+// いと日和 Ver.1.7 - 中サイズ専用ウィジェット
+// widget-art-v17.json と同じリポジトリに置いて使います。
 // Parameter: 地点名,緯度,経度（空欄ならGPS、取得失敗時は東京）
 const BASE = 'https://ksuke-hey.github.io/inu-biyori/';
-const VER = 14;
+const VER = 17;
 const BG = '#f8efdf';
 const INK = '#503b2b';
 const MUTED = '#806a55';
@@ -45,15 +45,63 @@ function clothes(t) {
   if (t < 28) return '半袖＋羽織り';
   return '半袖';
 }
-function kindFor(c, label) {
-  if (label === '雪') return 'snow';
-  if (label === '雨' || label === '雷雨') return 'rain';
-  if (!c.is_day) return 'night';
-  if (c.wind_speed_10m >= 10) return 'wind';
-  if (c.apparent_temperature >= 30) return 'hot';
-  if (c.apparent_temperature <= 5) return 'cold';
-  return c.weather_code <= 2 ? 'sun' : 'cloud';
+// いと日和 v1.7: shared illustration selection (Web + Scriptable).
+// Local date/time is based on the selected location, not the device timezone.
+const ITO_MOON_DATES={2026:'09-25',2027:'09-15',2028:'10-03',2029:'09-22',2030:'09-12',2031:'10-01',2032:'09-19',2033:'09-08',2034:'09-27',2035:'09-16',2036:'10-04',2037:'09-24',2038:'09-13',2039:'10-02',2040:'09-21',2041:'09-10',2042:'09-28',2043:'09-17',2044:'10-05',2045:'09-25',2046:'09-15',2047:'10-04',2048:'09-22',2049:'09-11',2050:'09-30'};
+function itoLocalTime(d,now=Date.now()) {
+  return Number.isFinite(d.utc_offset_seconds)?new Date(now+d.utc_offset_seconds*1000).toISOString().slice(0,16):d.current.time.slice(0,16);
 }
+function itoMinute(t) {return typeof t==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t)?Number(t.slice(11,13))*60+Number(t.slice(14,16)):NaN;}
+function itoEvent(date) {
+  const y=Number(date.slice(0,4)), md=date.slice(5), n=Number(md.replace('-',''));
+  if(n>=101&&n<=107)return 'newyear';
+  // In 2026–2050, Setsubun is Feb 2 in years congruent to 1 mod 4, otherwise Feb 3.
+  if(n===(y>=2026&&y<=2050&&y%4===1?202:203))return 'setsubun';
+  if(n===214)return 'valentine'; if(n===303)return 'hinamatsuri'; if(n===505)return 'childrensday'; if(n===707)return 'tanabata';
+  if(n>=810&&n<=816)return 'summerfestival'; // provisional annual festival period
+  if(ITO_MOON_DATES[y]===md)return 'moonview'; // 2033 date provisional; table ends in 2050
+  if(n>=1025&&n<=1031)return 'halloween'; if(n===1101)return 'dogday';
+  if(n>=1220&&n<=1225)return 'christmas'; if(n===1231)return 'newyearseve';
+  return null;
+}
+function itoSeason(date) {
+  const n=Number(date.slice(5).replace('-',''));
+  if(n>=320&&n<=415)return 'sakura'; if(n>=601&&n<=715)return 'hydrangea';
+  if(n>=716&&n<=831)return 'sunflower'; if(n>=1015&&n<=1130)return 'autumn';
+  if(n>=1201||n<=229)return 'winter'; return null;
+}
+function itoRoll(date,minute) {
+  // Identical pseudo-random value in each local half-hour, independent of GPS jitter.
+  const key='ito-v17:'+date+':'+Math.floor(minute/30);let h=2166136261;
+  for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);
+  h^=h>>>16;h=Math.imul(h,0x85ebca6b);h^=h>>>13;h=Math.imul(h,0xc2b2ae35);h^=h>>>16;
+  return (h>>>0)/4294967296;
+}
+function itoNormal(c) {
+  const code=c.weather_code;
+  if(code>=95)return 'thunder';
+  if(Number.isFinite(c.apparent_temperature)&&c.apparent_temperature<=0)return 'kotatsu';
+  if((code>=71&&code<=77)||code===85||code===86)return 'snow';
+  if(code>=51)return 'rain'; if(!c.is_day)return 'night';
+  if(c.wind_speed_10m>=10)return 'wind'; if(c.apparent_temperature>=30)return 'hot'; if(c.apparent_temperature<=5)return 'cold';
+  return code<=2?'sun':'cloud';
+}
+function itoKind(d,now=Date.now(),rollOverride) {
+  const c=d.current,a=d.daily||{},local=itoLocalTime(d,now),date=local.slice(0,10),m=itoMinute(local);
+  const event=itoEvent(date);if(event)return event;
+  const i=(a.time||[]).indexOf(date);
+  const rise=itoMinute((a.sunrise||[])[i]),set=itoMinute((a.sunset||[])[i]);
+  if(m>=1380)return 'midnight';
+  if(Number.isFinite(rise)&&Number.isFinite(set)&&rise+60<set-60){
+    if(m<rise-30)return 'midnight'; if(m<rise+60)return 'dawn';
+    if(m>=set+30)return 'night'; if(m>=set-60)return 'sunset';
+  }else if(!c.is_day){return m<360?'midnight':'night';}
+  const r=rollOverride===undefined?itoRoll(date,m):rollOverride;
+  if(r<.05)return 'belly';
+  const season=itoSeason(date);if(season&&r<.35)return season;
+  return itoNormal(c);
+}
+
 const temp = n => Number.isFinite(n) ? Math.round(n) + '°' : '–';
 
 // Apple's native reverse geocoder: use municipality fields only, never a street/address.
@@ -119,7 +167,7 @@ async function getWeather() {
       + place.latitude + '&longitude=' + place.longitude
       + '&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m'
       + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day'
-      + '&daily=temperature_2m_max,temperature_2m_min'
+      + '&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset'
       + '&timezone=auto&wind_speed_unit=ms&forecast_days=2';
     const r = new Request(endpoint);
     r.timeoutInterval = 12;
@@ -140,7 +188,7 @@ function validArt(art) {
   return art && art.version === VER && art.background === BG && art.images && art.icons;
 }
 async function getArt(kind) {
-  // 8種類をまとめて取得してキャッシュ。元のWebアプリ画像は変更しない。
+  // 31種類をまとめて取得してキャッシュ。元のWebアプリ画像は変更しない。
   let art;
   try {
     if (fm.fileExists(artCache)) {
@@ -149,8 +197,8 @@ async function getArt(kind) {
     }
   } catch (_) {}
   if (!art) {
-    const r = new Request(BASE + 'widget-art.json?v=' + VER);
-    r.timeoutInterval = 10;
+    const r = new Request(BASE + 'widget-art-v17.json?v=' + VER);
+    r.timeoutInterval = 15;
     art = await r.loadJSON();
     if (!validArt(art) || !art.images[kind]) throw new Error('イラストデータ');
     try { fm.writeString(artCache, JSON.stringify(art)); } catch (_) {}
@@ -288,8 +336,18 @@ try {
   await getPlace();
   const data = await getWeather();
   let art=null;
-  try { art=await getArt(kindFor(data.current,weather(data.current.weather_code)[1])); }
-  catch (_) {}
+  try { art=await getArt(itoKind(data)); }
+  catch (_) {
+    try {
+      const oldPath=fm.joinPath(dir,'ito-art-v14.json');
+      let old;
+      if(fm.fileExists(oldPath))old=JSON.parse(fm.readString(oldPath));
+      else {const r=new Request(BASE+'widget-art.json?v=14');r.timeoutInterval=5;old=await r.loadJSON();}
+      let k=itoNormal(data.current);if(k==='thunder')k='rain';if(k==='kotatsu')k='cold';
+      if(old&&old.images&&old.images[k])art={dog:Image.fromData(Data.fromBase64String(old.images[k])),icons:old.icons};
+      if(art)notice=notice||'旧画像';
+    } catch (_) {}
+  }
   widget = makeWidget(data,art,!art);
 } catch (e) {
   console.log(String(e));
