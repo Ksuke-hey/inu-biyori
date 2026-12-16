@@ -1,8 +1,8 @@
-// いと日和 Ver.1.3 - 中サイズ専用ウィジェット
+// いと日和 Ver.1.4 - 中サイズ専用ウィジェット
 // widget-art.json と同じリポジトリに置いて使います。
 // Parameter: 地点名,緯度,経度（空欄ならGPS、取得失敗時は東京）
 const BASE = 'https://ksuke-hey.github.io/inu-biyori/';
-const VER = 13;
+const VER = 14;
 const BG = '#f8efdf';
 const INK = '#503b2b';
 const MUTED = '#806a55';
@@ -10,20 +10,32 @@ const MUTED = '#806a55';
 const fm = FileManager.local();
 const dir = fm.documentsDirectory();
 const weatherCache = fm.joinPath(dir, 'ito-weather.json');
+const cityCache = fm.joinPath(dir, 'ito-city.json');
 const artCache = fm.joinPath(dir, 'ito-art-v' + VER + '.json');
 
 let place = {name:'東京', latitude:35.6812, longitude:139.7671};
 let notice = '';
 
 function weather(code) {
-  if (code === 0) return ['☀️','晴れ'];
-  if (code <= 2) return ['🌤️','晴れ時々曇り'];
-  if (code === 3) return ['☁️','曇り'];
-  if (code <= 48) return ['🌫️','霧'];
-  if (code >= 95) return ['⛈️','雷雨'];
+  if (code === 0) return ['sun','晴れ'];
+  if (code <= 2) return ['partly','晴れ時々曇り'];
+  if (code === 3) return ['cloud','曇り'];
+  if (code <= 48) return ['fog','霧'];
+  if (code >= 95) return ['thunder','雷雨'];
   if ((code >= 71 && code <= 77) || code === 85 || code === 86)
-    return ['❄️','雪'];
-  return ['🌧️','雨'];
+    return ['snow','雪'];
+  return ['rain','雨'];
+}
+function weatherIcon(code,isDay) {
+  const [key]=weather(code);
+  if (isDay===0 && key==='sun') return 'moon';
+  if (isDay===0 && key==='partly') return 'mooncloud';
+  return key;
+}
+function forecastHour(value, reference) {
+  if (!value) return '–';
+  const prefix=value.slice(0,10)>reference.slice(0,10)?'翌':'';
+  return prefix+Number(value.slice(11,13))+'時';
 }
 function clothes(t) {
   if (t < 5) return '厚手のダウン';
@@ -43,11 +55,46 @@ function kindFor(c, label) {
   return c.weather_code <= 2 ? 'sun' : 'cloud';
 }
 const temp = n => Number.isFinite(n) ? Math.round(n) + '°' : '–';
-const shortName = name => {
-  const chars = Array.from(String(name));
-  return chars.length > 6 ? chars.slice(0,5).join('') + '…' : chars.join('');
-};
 
+// Apple's native reverse geocoder: use municipality fields only, never a street/address.
+function municipalityName(mark) {
+  if(!mark) return '';
+  const raw=[mark.locality,mark.postalAddress&&mark.postalAddress.city,mark.subAdministrativeArea];
+  const names=raw.filter(v=>typeof v==='string'&&v.trim()).map(v=>{
+    let name=v.trim();
+    if(mark.administrativeArea&&name.startsWith(mark.administrativeArea)&&name!==mark.administrativeArea)
+      name=name.slice(mark.administrativeArea.length).trim();
+    if(name.includes('郡')) name=name.slice(name.lastIndexOf('郡')+1).trim();
+    return name;
+  });
+  // In designated cities, display the city rather than its ward.
+  for(const n of names) {
+    if(n.endsWith('市')) return n;
+    const hit=n.match(/^(.+?市).+区$/);
+    if(hit) return hit[1];
+  }
+  return names.find(n=>/[区町村]$/.test(n)) || names[0] || '';
+}
+async function resolveMunicipality(p) {
+  try {
+    if(fm.fileExists(cityCache)) {
+      const old=JSON.parse(fm.readString(cityCache));
+      // Cache by nearby location and time; no street-level address is stored.
+      if(old.name&&Date.now()-old.at<24*3600000&&
+        Math.abs(old.latitude-p.latitude)<.005&&Math.abs(old.longitude-p.longitude)<.005)
+        return old.name;
+    }
+  } catch(_) {}
+  try {
+    const marks=await Location.reverseGeocode(p.latitude,p.longitude,'ja-JP');
+    const name=municipalityName(marks&&marks[0]);
+    if(name) {
+      try {fm.writeString(cityCache,JSON.stringify({name,latitude:p.latitude,longitude:p.longitude,at:Date.now()}));}catch(_){}
+      return name;
+    }
+  } catch(_) {}
+  return '現在地';
+}
 async function getPlace() {
   try {
     if (args.widgetParameter) {
@@ -60,6 +107,7 @@ async function getPlace() {
       Location.setAccuracyToKilometer();
       const p = await Location.current();
       place = {name:'現在地', latitude:p.latitude, longitude:p.longitude};
+      place.name = await resolveMunicipality(place);
     }
   } catch (_) {
     notice = '位置取得失敗・東京';
@@ -70,7 +118,7 @@ async function getWeather() {
     const endpoint = 'https://api.open-meteo.com/v1/forecast?latitude='
       + place.latitude + '&longitude=' + place.longitude
       + '&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m'
-      + '&hourly=temperature_2m,weather_code,precipitation_probability'
+      + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day'
       + '&daily=temperature_2m_max,temperature_2m_min'
       + '&timezone=auto&wind_speed_unit=ms&forecast_days=2';
     const r = new Request(endpoint);
@@ -89,7 +137,7 @@ async function getWeather() {
   }
 }
 function validArt(art) {
-  return art && art.version === VER && art.background === BG && art.images;
+  return art && art.version === VER && art.background === BG && art.images && art.icons;
 }
 async function getArt(kind) {
   // 8種類をまとめて取得してキャッシュ。元のWebアプリ画像は変更しない。
@@ -109,12 +157,12 @@ async function getArt(kind) {
   }
   const img = Image.fromData(Data.fromBase64String(art.images[kind]));
   if (!img) throw new Error('イラスト画像');
-  return img;
+  return {dog:img,icons:art.icons};
 }
 
-function makeWidget(data, art, artMissing) {
+function makeWidget(data, artwork, artMissing) {
   const c = data.current, h = data.hourly, a = data.daily;
-  const [icon, label] = weather(c.weather_code);
+  const [, label] = weather(c.weather_code);
   let i = h.time.findIndex(t => t >= c.time.slice(0,13)+':00');
   if (i < 0) i = 0;
   const probs = h.precipitation_probability.slice(i,i+12).filter(Number.isFinite);
@@ -139,6 +187,23 @@ function makeWidget(data, art, artMissing) {
     else ctx.setTextAlignedLeft();
     ctx.drawTextInRect(String(value),new Rect(x,y,width,height));
   }
+  const art=artwork&&artwork.dog;
+  const iconCache={};
+  function drawIcon(key,x,y,width,height) {
+    const source=artwork&&artwork.icons&&artwork.icons[key];
+    if(source){
+      const img=iconCache[key]||(iconCache[key]=Image.fromData(Data.fromBase64String(source)));
+      if(img){
+        const scale=Math.min(width/img.size.width,height/img.size.height);
+        const aw=img.size.width*scale,ah=img.size.height*scale;
+        ctx.drawImageInRect(img,new Rect(x+(width-aw)/2,y+(height-ah)/2,aw,ah));
+        return;
+      }
+    }
+    // If artwork fails to download, show an understandable weather symbol.
+    const fallback={sun:'☀',partly:'⛅',cloud:'☁',fog:'≋',rain:'☂',snow:'❄',thunder:'⚡',moon:'☾',mooncloud:'☾',coat:'🧥',jacket:'🧥',shirt:'👕',umbrella:'☂',folded:'☂'};
+    t(fallback[key]||'–',x,y,width,height,Math.min(width,height)*.75,false,'center');
+  }
   // 左：いとのイラスト。画像の縦横比を保持、境界は紙色にフェード済み。
   if (art) {
     const area = {x:3,y:5,w:126,h:153};
@@ -150,8 +215,9 @@ function makeWidget(data, art, artMissing) {
   }
 
   // 中央：現在地・現在の天気
-  t(shortName(place.name),130,9,76,17,11,true);
-  t(icon,128,26,37,27,22);
+  const placeLabel=Array.from(String(place.name));
+  t(placeLabel.length>9?placeLabel.slice(0,8).join('')+'…':place.name,130,9,79,17,placeLabel.length>6?9:11,true);
+  drawIcon(weatherIcon(c.weather_code,c.is_day),129,25,34,29);
   const displayTemp=temp(c.temperature_2m);
   t(displayTemp,128,50,82,47,displayTemp.length>3?32:38,true);
   t('体感 '+temp(c.apparent_temperature),130,95,78,18,12);
@@ -163,26 +229,39 @@ function makeWidget(data, art, artMissing) {
   for(let j=0;j<4;j++) {
     const k=i+j*3, x=start+j*step;
     const hour=h.time[k];
-    const symbol=Number.isFinite(h.weather_code[k])?weather(h.weather_code[k])[0]:'–';
-    t(hour ? hour.slice(11,13)+'時' : '–',x,11,step,17,11,false,'center',MUTED);
-    t(symbol,x,29,step,28,21,false,'center');
+    const symbol=Number.isFinite(h.weather_code[k])?weatherIcon(h.weather_code[k],h.is_day&&h.is_day[k]):'missing';
+    const hourLabel=forecastHour(hour,c.time);
+    t(hourLabel,x,11,step,17,hourLabel.length>3?9.5:11,false,'center',MUTED);
+    drawIcon(symbol,x+1,28,step-2,30);
     t(temp(h.temperature_2m[k]),x,59,step,20,14,true,'center');
   }
   ctx.setFillColor(new Color('#e3d5be'));
   ctx.fillRect(new Rect(216,83,122,0.65));
-  t('🧥',215,92,23,21,15);
+  drawIcon(c.apparent_temperature<12?'coat':c.apparent_temperature<23?'jacket':'shirt',215,90,22,24);
   t(clothes(c.apparent_temperature),238,93,104,22,12,true);
-  t('☂️',215,117,23,20,15);
+  drawIcon(prob!==null&&prob<50?'folded':'umbrella',215,114,22,24);
   t(umbrella,238,117,104,21,12,true);
-  const source = (notice || (artMissing?'画像未取得':'Open-Meteo'))+' '+c.time.slice(11);
-  const stampSize = source.length>20 ? 8 : 9;
-  t(source,212,145,131,13,stampSize,false,'right',MUTED);
+  // Attribution is drawn as a small, separately tappable native text element below.
 
   const w = new ListWidget();
-  w.setPadding(0,0,0,0);
+  w.setPadding(0,9,5,9);
   w.backgroundColor = new Color(BG);
   w.backgroundImage = ctx.getImage();
   w.addSpacer();
+  const footer=w.addStack();
+  footer.layoutHorizontally();
+  footer.addSpacer();
+  const stamp=footer.addText((notice||(artMissing?'画像未取得':''))+' '+c.time.slice(11)+'更新');
+  stamp.font=Font.systemFont(8);
+  stamp.textColor=new Color(MUTED);
+  stamp.lineLimit=1;
+  stamp.minimumScaleFactor=.75;
+  footer.addSpacer(5);
+  const source=footer.addText('Open-Meteo');
+  source.font=Font.systemFont(8);
+  source.textColor=new Color(MUTED);
+  source.url='https://open-meteo.com/';
+  source.lineLimit=1;
   w.url = BASE;
   w.refreshAfterDate = new Date(Date.now()+30*60000);
   return w;
