@@ -1,8 +1,9 @@
-// いと日和 Ver.1.7 - 中サイズ専用ウィジェット
-// widget-art-v17.json と同じリポジトリに置いて使います。
-// Parameter: 地点名,緯度,経度（空欄ならGPS、取得失敗時は東京）
+// いぬ日和 Ver.1.9 - 中サイズ専用ウィジェット（控えめな更新ボタン）
+// 最初にScriptable上で1回実行し、画像キャッシュを準備してください。
+// widget-art-v19.json と同じリポジトリに置いて使います。
+// Parameter: 地点名,緯度,経度（空欄ならGPS、失敗時は前回地点→東京）
 const BASE = 'https://ksuke-hey.github.io/inu-biyori/';
-const VER = 17;
+const VER = 19; // サーバー上の既存画像データのバージョン
 const BG = '#f8efdf';
 const INK = '#503b2b';
 const MUTED = '#806a55';
@@ -14,7 +15,40 @@ const cityCache = fm.joinPath(dir, 'ito-city.json');
 const artCache = fm.joinPath(dir, 'ito-art-v' + VER + '.json');
 
 let place = {name:'東京', latitude:35.6812, longitude:139.7671};
-let notice = '';
+const gpsCache = fm.joinPath(dir, 'ito-last-gps.json');
+const splitArtDir = fm.joinPath(dir, 'ito-art-v19-parts');
+const iconFile = fm.joinPath(splitArtDir, 'icons.json');
+const artKinds = ['sun','cloud','rain','snow','hot','cold','wind','night','newyear',
+  'setsubun','hinamatsuri','valentine','dogday','childrensday','tanabata','summerfestival',
+  'moonview','halloween','christmas','newyearseve','sakura','sunflower','autumn',
+  'winter','thunder','hydrangea','kotatsu','dawn','sunset','midnight','belly','yawn','secondnap','bedhead','outing','ears','flying','lick','bath','welcome','dinner','seasunset','pajamas','nightsnack','campnight','lateawake','futon','dream'];
+let notices = [];
+function mark(message) { if (!notices.includes(message)) notices.push(message); }
+
+function readJSON(path) {
+  try { return fm.fileExists(path) ? JSON.parse(fm.readString(path)) : null; }
+  catch (_) { return null; }
+}
+function saveJSON(path,obj) {
+  try { fm.writeString(path,JSON.stringify(obj)); } catch (_) {}
+}
+function validPlace(p) {
+  return p && typeof p.name==='string' && p.name &&
+    Number.isFinite(p.latitude) && Math.abs(p.latitude)<=90 &&
+    Number.isFinite(p.longitude) && Math.abs(p.longitude)<=180;
+}
+// GPSや市町村名の取得で無期限に待たないようにする。
+async function withTimeout(task,ms,label) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(task),
+      new Promise((_,reject)=>{
+        timer=Timer.schedule(ms,false,()=>reject(new Error(label+'時間切れ')));
+      })
+    ]);
+  } finally { if(timer) try { timer.invalidate(); } catch(_) {} }
+}
 
 function weather(code) {
   if (code === 0) return ['sun','晴れ'];
@@ -45,7 +79,7 @@ function clothes(t) {
   if (t < 28) return '半袖＋羽織り';
   return '半袖';
 }
-// いと日和 v1.7: shared illustration selection (Web + Scriptable).
+// いぬ日和 v1.9: shared illustration selection (Web + Scriptable).
 // Local date/time is based on the selected location, not the device timezone.
 const ITO_MOON_DATES={2026:'09-25',2027:'09-15',2028:'10-03',2029:'09-22',2030:'09-12',2031:'10-01',2032:'09-19',2033:'09-08',2034:'09-27',2035:'09-16',2036:'10-04',2037:'09-24',2038:'09-13',2039:'10-02',2040:'09-21',2041:'09-10',2042:'09-28',2043:'09-17',2044:'10-05',2045:'09-25',2046:'09-15',2047:'10-04',2048:'09-22',2049:'09-11',2050:'09-30'};
 function itoLocalTime(d,now=Date.now()) {
@@ -86,21 +120,30 @@ function itoNormal(c) {
   if(c.wind_speed_10m>=10)return 'wind'; if(c.apparent_temperature>=30)return 'hot'; if(c.apparent_temperature<=5)return 'cold';
   return code<=2?'sun':'cloud';
 }
+const ITO_RARE={"dawn":[["yawn",500],["secondnap",300],["bedhead",200]],"day":[["outing",150],["ears",150],["flying",75],["lick",75],["bath",25],["belly",25]],"sunset":[["welcome",500],["dinner",300],["seasunset",200]],"night":[["pajamas",500],["nightsnack",300],["campnight",200]],"midnight":[["lateawake",500],["futon",300],["dream",200]]};
+function itoRare(period,r) {
+  let end=0;
+  for(const [kind,weight] of ITO_RARE[period]||[]){end+=weight;if(r<end/10000)return kind;}
+  return null;
+}
 function itoKind(d,now=Date.now(),rollOverride) {
   const c=d.current,a=d.daily||{},local=itoLocalTime(d,now),date=local.slice(0,10),m=itoMinute(local);
   const event=itoEvent(date);if(event)return event;
   const i=(a.time||[]).indexOf(date);
   const rise=itoMinute((a.sunrise||[])[i]),set=itoMinute((a.sunset||[])[i]);
-  if(m>=1380)return 'midnight';
-  if(Number.isFinite(rise)&&Number.isFinite(set)&&rise+60<set-60){
-    if(m<rise-30)return 'midnight'; if(m<rise+60)return 'dawn';
-    if(m>=set+30)return 'night'; if(m>=set-60)return 'sunset';
-  }else if(!c.is_day){return m<360?'midnight':'night';}
+  let period='day';
+  if(m>=1380)period='midnight';
+  else if(Number.isFinite(rise)&&Number.isFinite(set)&&rise+60<set-60){
+    if(m<rise-30)period='midnight';else if(m<rise+60)period='dawn';
+    else if(m>=set+30)period='night';else if(m>=set-60)period='sunset';
+  }else if(!c.is_day){period=m<360?'midnight':'night';}
   const r=rollOverride===undefined?itoRoll(date,m):rollOverride;
-  if(r<.05)return 'belly';
+  const rare=itoRare(period,r);if(rare)return rare;
+  if(period!=='day')return period;
   const season=itoSeason(date);if(season&&r<.35)return season;
   return itoNormal(c);
 }
+
 
 const temp = n => Number.isFinite(n) ? Math.round(n) + '°' : '–';
 
@@ -134,7 +177,7 @@ async function resolveMunicipality(p) {
     }
   } catch(_) {}
   try {
-    const marks=await Location.reverseGeocode(p.latitude,p.longitude,'ja-JP');
+    const marks=await withTimeout(()=>Location.reverseGeocode(p.latitude,p.longitude,'ja-JP'),config.runsInWidget?2000:5000,'市町村名');
     const name=municipalityName(marks&&marks[0]);
     if(name) {
       try {fm.writeString(cityCache,JSON.stringify({name,latitude:p.latitude,longitude:p.longitude,at:Date.now()}));}catch(_){}
@@ -144,21 +187,33 @@ async function resolveMunicipality(p) {
   return '現在地';
 }
 async function getPlace() {
+  if (args.widgetParameter) {
+    const [name, lat, lon] = args.widgetParameter.split(',').map(v=>v.trim());
+    const selected={name,latitude:Number(lat),longitude:Number(lon)};
+    if(name&&lat&&lon&&validPlace(selected)) { place=selected; return; }
+    mark('地点設定エラー'); return;
+  }
+  // 以前の正常なGPS地点を初期値として利用。固定地点の予報は使わない。
+  const last = [readJSON(gpsCache),readJSON(cityCache)].find(validPlace);
+  const fallback = validPlace(last) ? {name:last.name,latitude:last.latitude,longitude:last.longitude} : null;
   try {
-    if (args.widgetParameter) {
-      const [name, lat, lon] = args.widgetParameter.split(',');
-      if (!name || !lat || !lon || !Number.isFinite(+lat) ||
-          !Number.isFinite(+lon) || Math.abs(+lat)>90 || Math.abs(+lon)>180)
-        throw new Error('地点設定');
-      place = {name, latitude:+lat, longitude:+lon};
+    Location.setAccuracyToKilometer();
+    const p=await withTimeout(()=>Location.current(),config.runsInWidget?4500:15000,'GPS');
+    const current={name:'現在地',latitude:p.latitude,longitude:p.longitude};
+    if(!validPlace(current)) throw new Error('GPS');
+    // 位置情報を取れた時は市町村名が未取得でも現在地で天気を取得する。
+    place=current;
+    if(fallback && Math.abs(fallback.latitude-current.latitude)<.005 &&
+      Math.abs(fallback.longitude-current.longitude)<.005 && fallback.name!=='現在地') {
+      place.name=fallback.name;
     } else {
-      Location.setAccuracyToKilometer();
-      const p = await Location.current();
-      place = {name:'現在地', latitude:p.latitude, longitude:p.longitude};
-      place.name = await resolveMunicipality(place);
+      place.name=await resolveMunicipality(place);
     }
-  } catch (_) {
-    notice = '位置取得失敗・東京';
+    saveJSON(gpsCache,{...place,at:Date.now()});
+  } catch(e) {
+    if(fallback) { place=fallback; mark('前回地点'); }
+    else mark('GPS不可・東京');
+    console.log('GPS fallback: '+String(e));
   }
 }
 async function getWeather() {
@@ -170,7 +225,7 @@ async function getWeather() {
       + '&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset'
       + '&timezone=auto&wind_speed_unit=ms&forecast_days=2';
     const r = new Request(endpoint);
-    r.timeoutInterval = 12;
+    r.timeoutInterval = config.runsInWidget ? 8 : 12;
     const data = await r.loadJSON();
     if (!data.current || !data.hourly || !data.daily) throw new Error('API');
     try { fm.writeString(weatherCache, JSON.stringify({p:place,d:data})); } catch (_) {}
@@ -180,32 +235,84 @@ async function getWeather() {
     const old = JSON.parse(fm.readString(weatherCache));
     if (Math.abs(old.p.latitude-place.latitude)>.01 ||
         Math.abs(old.p.longitude-place.longitude)>.01) throw error;
-    notice = '保存済み予報';
+    mark('保存済み予報');
+    console.log('Weather cache used');
     return old.d;
   }
 }
 function validArt(art) {
   return art && art.version === VER && art.background === BG && art.images && art.icons;
 }
-async function getArt(kind) {
-  // 31種類をまとめて取得してキャッシュ。元のWebアプリ画像は変更しない。
-  let art;
+function partPath(kind) {return fm.joinPath(splitArtDir,kind+'.b64');}
+function readArtPart(kind) {
   try {
-    if (fm.fileExists(artCache)) {
-      const saved = JSON.parse(fm.readString(artCache));
-      if (validArt(saved) && saved.images[kind]) art = saved;
-    }
-  } catch (_) {}
-  if (!art) {
-    const r = new Request(BASE + 'widget-art-v17.json?v=' + VER);
-    r.timeoutInterval = 15;
-    art = await r.loadJSON();
-    if (!validArt(art) || !art.images[kind]) throw new Error('イラストデータ');
-    try { fm.writeString(artCache, JSON.stringify(art)); } catch (_) {}
+    if(!fm.fileExists(partPath(kind)))return null;
+    const icons=readJSON(iconFile);
+    if(!icons || !icons.sun || !icons.rain)return null;
+    const img=Image.fromData(Data.fromBase64String(fm.readString(partPath(kind))));
+    return img?{dog:img,icons}:null;
+  } catch(_) {return null;}
+}
+function allPartsReady() {
+  return fm.fileExists(iconFile) && artKinds.every(k=>fm.fileExists(partPath(k)));
+}
+async function getArt(kind) {
+  const cached=readArtPart(kind);
+  // ふだんのウィジェット実行では選択画像と小さなアイコンだけを読む。
+  if(cached && (config.runsInWidget || allPartsReady())) return cached;
+
+  // 初回のアプリ実行で既存の全画像データから個別キャッシュを準備。
+  // 新バージョンの画像データを使用。
+  let art=readJSON(artCache);
+  if(!validArt(art) || !art.images[kind]) {
+    const r=new Request(BASE+'widget-art-v19.json?v='+VER);
+    r.timeoutInterval=config.runsInWidget?6:25;
+    art=await r.loadJSON();
+    if(!validArt(art) || !art.images[kind])throw new Error('イラストデータ');
+    saveJSON(artCache,art);
   }
-  const img = Image.fromData(Data.fromBase64String(art.images[kind]));
-  if (!img) throw new Error('イラスト画像');
+  try {
+    if(!fm.fileExists(splitArtDir))fm.createDirectory(splitArtDir,true);
+    fm.writeString(iconFile,JSON.stringify(art.icons));
+    // ウィジェットが先に実行された場合は今回の1枚だけ保存。
+    const keys=config.runsInWidget?[kind]:artKinds;
+    for(const k of keys)if(typeof art.images[k]==='string')fm.writeString(partPath(k),art.images[k]);
+    console.log(config.runsInWidget?'Art part cached':'Art cache prepared: '+keys.length);
+  } catch(e) {console.log('Art split cache: '+String(e));}
+  const img=Image.fromData(Data.fromBase64String(art.images[kind]));
+  if(!img)throw new Error('イラスト画像');
   return {dog:img,icons:art.icons};
+}
+
+function footerTime(data) {
+  const local=itoLocalTime(data);
+  const c=data.current.time;
+  const date=c.slice(0,10)===local.slice(0,10)?'':c.slice(5,10).replace('-','/')+' ';
+  return '気象 '+date+c.slice(11,16)+' / 更新 '+local.slice(11,16);
+}
+
+// OS標準の青いボタンは使わず、スタック自体を更新アクションにする。
+// タップされた時も通常のスクリプト実行で気象データを再取得する。
+function addSubtleRefresh(parent) {
+  const control=parent.addStack();
+  if(typeof control.setAction!=='function') return false;
+  try {
+    control.setAction('天気を更新',{id:'refresh'});
+    control.layoutHorizontally();
+    control.centerAlignContent();
+    control.setPadding(0,0,0,0);
+    control.size=new Size(24,16);
+    control.addSpacer();
+    const glyph=control.addText('↻');
+    glyph.font=Font.systemFont(13);
+    glyph.textColor=new Color(MUTED);
+    glyph.lineLimit=1;
+    control.addSpacer();
+    return true;
+  } catch(e) {
+    console.log('Refresh action unavailable: '+String(e));
+    return false;
+  }
 }
 
 function makeWidget(data, artwork, artMissing) {
@@ -219,6 +326,13 @@ function makeWidget(data, artwork, artMissing) {
 
   // 中サイズの縦横比に合わせ、カード全体に3カラムを配置。
   // 背景、イラスト、文字を同じキャンバスに描き、余白の偏りを防ぐ。
+  const w = new ListWidget();
+  w.setPadding(0,9,5,9);
+  w.backgroundColor = new Color(BG);
+  w.addSpacer();
+  const footer=w.addStack();
+  footer.layoutHorizontally();
+  if(typeof footer.bottomAlignContent==='function')footer.bottomAlignContent();
   const W = 350, H = 164;
   const ctx = new DrawContext();
   ctx.size = new Size(W,H);
@@ -252,7 +366,7 @@ function makeWidget(data, artwork, artMissing) {
     const fallback={sun:'☀',partly:'⛅',cloud:'☁',fog:'≋',rain:'☂',snow:'❄',thunder:'⚡',moon:'☾',mooncloud:'☾',coat:'🧥',jacket:'🧥',shirt:'👕',umbrella:'☂',folded:'☂'};
     t(fallback[key]||'–',x,y,width,height,Math.min(width,height)*.75,false,'center');
   }
-  // 左：いとのイラスト。画像の縦横比を保持、境界は紙色にフェード済み。
+  // 左：犬のイラスト。画像の縦横比を保持、境界は紙色にフェード済み。
   if (art) {
     const area = {x:3,y:5,w:126,h:153};
     const scale = Math.min(area.w/art.size.width,area.h/art.size.height);
@@ -291,15 +405,12 @@ function makeWidget(data, artwork, artMissing) {
   t(umbrella,238,117,104,21,12,true);
   // Attribution is drawn as a small, separately tappable native text element below.
 
-  const w = new ListWidget();
-  w.setPadding(0,9,5,9);
-  w.backgroundColor = new Color(BG);
   w.backgroundImage = ctx.getImage();
-  w.addSpacer();
-  const footer=w.addStack();
-  footer.layoutHorizontally();
   footer.addSpacer();
-  const stamp=footer.addText((notice||(artMissing?'画像未取得':''))+' '+c.time.slice(11)+'更新');
+  addSubtleRefresh(footer);
+  if(artMissing)mark('画像未取得');
+  const message=(notices.length?notices.join('・')+' ':'')+footerTime(data);
+  const stamp=footer.addText(message);
   stamp.font=Font.systemFont(8);
   stamp.textColor=new Color(MUTED);
   stamp.lineLimit=1;
@@ -311,7 +422,8 @@ function makeWidget(data, artwork, artMissing) {
   source.url='https://open-meteo.com/';
   source.lineLimit=1;
   w.url = BASE;
-  w.refreshAfterDate = new Date(Date.now()+30*60000);
+  // 自動更新は30分目安。通信失敗時だけ早めの再試行を希望する。
+  w.refreshAfterDate = new Date(Date.now()+(notices.includes('保存済み予報')?10:30)*60000);
   return w;
 }
 function errorWidget() {
@@ -329,10 +441,16 @@ function errorWidget() {
   desc.font=Font.systemFont(11);
   desc.textColor=new Color(MUTED);
   w.addSpacer();
+  const retry=w.addStack();
+  retry.layoutHorizontally();
+  retry.addSpacer();
+  addSubtleRefresh(retry);
+  retry.addSpacer();
   return w;
 }
 let widget;
 try {
+  console.log('Widget start: '+new Date().toISOString()+' / '+(config.runsInWidget?'background':'preview'));
   await getPlace();
   const data = await getWeather();
   let art=null;
@@ -345,7 +463,7 @@ try {
       else {const r=new Request(BASE+'widget-art.json?v=14');r.timeoutInterval=5;old=await r.loadJSON();}
       let k=itoNormal(data.current);if(k==='thunder')k='rain';if(k==='kotatsu')k='cold';
       if(old&&old.images&&old.images[k])art={dog:Image.fromData(Data.fromBase64String(old.images[k])),icons:old.icons};
-      if(art)notice=notice||'旧画像';
+      if(art)mark('旧画像');
     } catch (_) {}
   }
   widget = makeWidget(data,art,!art);
@@ -353,6 +471,8 @@ try {
   console.log(String(e));
   widget = errorWidget();
 }
-if (config.runsInWidget) Script.setWidget(widget);
-else await widget.presentMedium();
+console.log('Widget finished: '+new Date().toISOString()+' / '+notices.join('・'));
+// アプリ内プレビューでも完成したwidgetをScriptableに渡す。
+Script.setWidget(widget);
+if (!config.runsInWidget) await widget.presentMedium();
 Script.complete();
