@@ -1,4 +1,4 @@
-いと日和 初版
+いぬ日和 初版
 1. MacでZIPを展開。GitHubでリポジトリ ito を作り、index.html、manifest.json、sw.js、assets フォルダをアップロード。Settings > Pages > Deploy from a branch > main / root > Save。公開されたHTTPS URLを確認。
 2. iPhone SafariでURLを開き、共有 > ホーム画面に追加。地点ボタンから現在地の許可または都市検索。初期地点は東京。
 3. Scriptableをインストールし、＋で新規スクリプトを作成。widget.js の全文を貼り付け、BASEを実際のURL（末尾 /）に変更。名前を「いと日和」にして実行しプレビュー。
