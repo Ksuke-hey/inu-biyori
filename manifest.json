@@ -1,1 +1,1 @@
-{"name":"いぬ日和","short_name":"いぬ日和","start_url":"./","display":"standalone","background_color":"#f8efdf","theme_color":"#f8efdf","icons":[{"src":"assets/icon.png","sizes":"192x192","type":"image/png"}]}
+{"name":"いぬ日和","short_name":"いぬ日和","start_url":"./","display":"standalone","background_color":"#f8efdf","theme_color":"#f8efdf","icons":[{"src":"assets/icon.png?v=191","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"assets/icon-512-v191.png","sizes":"512x512","type":"image/png","purpose":"any"}]}

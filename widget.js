@@ -1,4 +1,4 @@
-// いぬ日和 Ver.1.9 - 中サイズ専用ウィジェット（控えめな更新ボタン）
+// いぬ日和 Ver.1.9.1 - 中サイズ専用ウィジェット（更新ボタン改善）
 // 最初にScriptable上で1回実行し、画像キャッシュを準備してください。
 // widget-art-v19.json と同じリポジトリに置いて使います。
 // Parameter: 地点名,緯度,経度（空欄ならGPS、失敗時は前回地点→東京）
@@ -291,28 +291,31 @@ function footerTime(data) {
   return '気象 '+date+c.slice(11,16)+' / 更新 '+local.slice(11,16);
 }
 
-// OS標準の青いボタンは使わず、スタック自体を更新アクションにする。
-// タップされた時も通常のスクリプト実行で気象データを再取得する。
-function addSubtleRefresh(parent) {
+// 緑色の更新ボタン。文字と背景を含むスタック全体をタップ可能にする。
+function addRefreshButton(parent) {
   const control=parent.addStack();
-  if(typeof control.setAction!=='function') return false;
+  control.layoutHorizontally();
+  control.centerAlignContent();
+  control.size=new Size(62,24);
+  control.setPadding(3,6,3,6);
+  control.backgroundColor=new Color('#607d5d');
+  control.cornerRadius=9;
+  control.addSpacer();
+  const glyph=control.addText('↻ 更新');
+  glyph.font=Font.boldSystemFont(11);
+  glyph.textColor=new Color('#ffffff');
+  glyph.lineLimit=1;
+  glyph.minimumScaleFactor=.85;
+  control.addSpacer();
   try {
-    control.setAction('天気を更新',{id:'refresh'});
-    control.layoutHorizontally();
-    control.centerAlignContent();
-    control.setPadding(0,0,0,0);
-    control.size=new Size(24,16);
-    control.addSpacer();
-    const glyph=control.addText('↻');
-    glyph.font=Font.systemFont(13);
-    glyph.textColor=new Color(MUTED);
-    glyph.lineLimit=1;
-    control.addSpacer();
-    return true;
-  } catch(e) {
-    console.log('Refresh action unavailable: '+String(e));
-    return false;
-  }
+    if(typeof control.setAction==='function') {
+      control.setAction('天気を更新',{id:'refresh'});
+      return true;
+    }
+  } catch(e) {console.log('Refresh action unavailable: '+String(e));}
+  // 旧Scriptableでインタラクティブアクションが使えない場合はスクリプトを開いて実行。
+  try {control.url=URLScheme.forRunningScript();return true;}
+  catch(e) {console.log('Refresh URL unavailable: '+String(e));return false;}
 }
 
 function makeWidget(data, artwork, artMissing) {
@@ -407,7 +410,6 @@ function makeWidget(data, artwork, artMissing) {
 
   w.backgroundImage = ctx.getImage();
   footer.addSpacer();
-  addSubtleRefresh(footer);
   if(artMissing)mark('画像未取得');
   const message=(notices.length?notices.join('・')+' ':'')+footerTime(data);
   const stamp=footer.addText(message);
@@ -421,6 +423,8 @@ function makeWidget(data, artwork, artMissing) {
   source.textColor=new Color(MUTED);
   source.url='https://open-meteo.com/';
   source.lineLimit=1;
+  footer.addSpacer(7);
+  addRefreshButton(footer);
   w.url = BASE;
   // 自動更新は30分目安。通信失敗時だけ早めの再試行を希望する。
   w.refreshAfterDate = new Date(Date.now()+(notices.includes('保存済み予報')?10:30)*60000);
@@ -444,7 +448,7 @@ function errorWidget() {
   const retry=w.addStack();
   retry.layoutHorizontally();
   retry.addSpacer();
-  addSubtleRefresh(retry);
+  addRefreshButton(retry);
   retry.addSpacer();
   return w;
 }
