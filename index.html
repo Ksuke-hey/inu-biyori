@@ -91,7 +91,14 @@ const ALBUM_GROUPS=[
  ['行事',[['newyear','お正月'],['setsubun','節分'],['valentine','バレンタイン'],['hinamatsuri','ひな祭り'],['childrensday','こどもの日'],['tanabata','七夕'],['summerfestival','夏祭り'],['moonview','お月見'],['halloween','ハロウィン'],['dogday','犬の日'],['christmas','クリスマス'],['newyearseve','大晦日']]]
 ];
 const ALBUM_RARITY={"yawn":1,"secondnap":2,"bedhead":3,"outing":1,"ears":1,"flying":2,"lick":2,"bath":3,"belly":3,"welcome":1,"dinner":2,"seasunset":3,"pajamas":1,"nightsnack":2,"campnight":3,"lateawake":1,"futon":2,"dream":3};
-for(const [,items] of ALBUM_GROUPS) items.sort(([a],[b])=>(ALBUM_RARITY[a]||0)-(ALBUM_RARITY[b]||0));
+// Keep existing illustration IDs and discovery records; change display groups only.
+const rareAlbumItems=[];
+for(const group of ALBUM_GROUPS){
+  rareAlbumItems.push(...group[1].filter(([k])=>ALBUM_RARITY[k]>0));
+  group[1]=group[1].filter(([k])=>!ALBUM_RARITY[k]);
+}
+rareAlbumItems.sort(([a],[b])=>ALBUM_RARITY[a]-ALBUM_RARITY[b]);
+ALBUM_GROUPS.push(['レア',rareAlbumItems]);
 function albumRarity(k){const n=ALBUM_RARITY[k];return n?`<span class="album-rarity rarity-${n}">レア度 ${"☆".repeat(n)}</span>`:"";}
 const ALBUM_ITEMS=new Map(ALBUM_GROUPS.flatMap(g=>g[1]));
 let albumRecords={},albumStorageOK=true,albumObserver=null,albumHero=null,pendingWeatherScroll=null;
