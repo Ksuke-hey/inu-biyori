@@ -1,4 +1,4 @@
-// いぬ日和 Ver.2.1 — 小・中サイズ共通
+// いぬ日和 Ver.2.1.1 — 小・中サイズ共通
 // Scriptableで一度実行して画像を準備。サイズはiPhone、テーマはアプリの設定画面で選択。
 const BASE = 'https://ksuke-hey.github.io/inu-biyori/';
 const VER = 19; // サーバー上の既存画像データのバージョン
@@ -324,19 +324,19 @@ function footerTime(data) {
   return '気象 '+date+c.slice(11,16)+' / 更新 '+local.slice(11,16);
 }
 
-// 緑色の更新ボタン。文字と背景を含むスタック全体をタップ可能にする。
+// ベージュ色の更新ボタン。文字と背景を含むスタック全体をタップ可能にする。
 function addRefreshButton(parent) {
   const control=parent.addStack();
   control.layoutHorizontally();
   control.centerAlignContent();
   control.size=new Size(62,24);
   control.setPadding(3,6,3,6);
-  control.backgroundColor=new Color('#607d5d');
+  control.backgroundColor=new Color('#e6dac4');
   control.cornerRadius=9;
   control.addSpacer();
   const glyph=control.addText('↻ 更新');
   glyph.font=Font.boldSystemFont(11);
-  glyph.textColor=new Color('#ffffff');
+  glyph.textColor=new Color('#503b2b');
   glyph.lineLimit=1;
   glyph.minimumScaleFactor=.85;
   control.addSpacer();
