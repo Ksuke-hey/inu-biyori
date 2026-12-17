@@ -1,4 +1,4 @@
-// いぬ日和 Ver.2.2 — 小・中サイズ共通
+// いぬ日和 Ver.2.2.1 — 小・中サイズ共通
 // Scriptableで一度実行して画像を準備。サイズはiPhone、テーマはアプリの設定画面で選択。
 const BASE = 'https://ksuke-hey.github.io/inu-biyori/';
 const VER = 22; // サーバー上の既存画像データのバージョン
@@ -173,14 +173,46 @@ function itoRoll(date,minute) {
   h^=h>>>16;h=Math.imul(h,0x85ebca6b);h^=h>>>13;h=Math.imul(h,0xc2b2ae35);h^=h>>>16;
   return (h>>>0)/4294967296;
 }
-function itoNormal(c) {
+// 晴れ・曇り・雨の通常イラストのみ、午前・午後それぞれの日中の代表天気を用いる。
+// 短時間の天気変化で通常絵柄が次々に切り替わることを防ぐ。
+function itoWeatherClass(code) {
+  if(!Number.isFinite(code))return null;
+  if(code===0||code===1)return 'sun';
+  if((code>=51&&code<=67)||(code>=80&&code<=82)||code>=95)return 'rain';
+  if(code===2||code===3||code===45||code===48||(code>=71&&code<=77)||code===85||code===86)return 'cloud';
+  return null;
+}
+function itoHalfDayWeather(d,date,minute) {
+  const h=d.hourly||{},times=h.time||[],codes=h.weather_code||[],day=h.is_day||[];
+  const daily=d.daily||{},i=(daily.time||[]).indexOf(date);
+  const rise=itoMinute((daily.sunrise||[])[i]),set=itoMinute((daily.sunset||[])[i]);
+  const count={rain:0,cloud:0,sun:0};let n=0;
+  for(let j=0;j<times.length;j++){
+    const t=times[j];if(typeof t!=='string'||t.slice(0,10)!==date)continue;
+    const m=itoMinute(t);if(!Number.isFinite(m)||(m<720)!==(minute<720))continue;
+    const daylight=day[j]===1||day[j]===true?true:day[j]===0||day[j]===false?false:
+      Number.isFinite(rise)&&Number.isFinite(set)?m>=rise&&m<set:m>=360&&m<1080;
+    if(!daylight)continue;
+    const kind=itoWeatherClass(codes[j]);if(kind){count[kind]++;n++;}
+  }
+  // 時間別予報が不足しているときは現在の天気にフォールバック。
+  if(n<2)return itoWeatherClass(d.current.weather_code)||'cloud';
+  // 同数なら雨、曇り、晴れの順。短い晴れ間で晴れ絵柄を優先しない。
+  let best='rain';for(const k of ['cloud','sun'])if(count[k]>count[best])best=k;
+  return best;
+}
+function itoNormal(c,representative) {
   const code=c.weather_code;
   if(code>=95)return 'thunder';
   if(Number.isFinite(c.apparent_temperature)&&c.apparent_temperature<=0)return 'kotatsu';
   if((code>=71&&code<=77)||code===85||code===86)return 'snow';
-  if(code>=51)return 'rain'; if(!c.is_day)return 'night';
-  if(c.wind_speed_10m>=10)return 'wind'; if(c.apparent_temperature>=30)return 'hot'; if(c.apparent_temperature<=5)return 'cold';
-  return code<=2?'sun':'cloud';
+  if(!c.is_day)return 'night';
+  if(c.wind_speed_10m>=10)return 'wind';
+  const normal=representative||itoWeatherClass(code)||'cloud';
+  if(normal==='rain')return 'rain';
+  if(c.apparent_temperature>=30)return 'hot';
+  if(c.apparent_temperature<=5)return 'cold';
+  return normal;
 }
 const ITO_RARE={"dawn":[["yawn",500],["secondnap",300],["bedhead",200]],"day":[["outing",150],["ears",150],["flying",75],["lick",75],["bath",25],["belly",25]],"sunset":[["welcome",500],["dinner",300],["seasunset",200]],"night":[["pajamas",500],["nightsnack",300],["campnight",200]],"midnight":[["lateawake",500],["futon",300],["dream",200]]};
 function itoRare(period,r) {
@@ -206,7 +238,7 @@ function itoKind(d,now=Date.now(),rollOverride) {
   if(r>=.35&&r<.40&&c.is_day&&c.weather_code<=2)return 'sunbathing';
   if(r>=.40&&r<.45&&c.is_day)return 'walkwait';
   const season=itoSeason(date);if(season&&r<.35)return season;
-  return itoNormal(c);
+  return itoNormal(c,itoHalfDayWeather(d,date,m));
 }
 
 
@@ -556,7 +588,7 @@ try {
       let old;
       if(fm.fileExists(oldPath))old=JSON.parse(fm.readString(oldPath));
       else {const r=new Request(BASE+'widget-art.json?v=14');r.timeoutInterval=5;old=await r.loadJSON();}
-      let k=itoNormal(data.current);if(k==='thunder')k='rain';if(k==='kotatsu')k='cold';
+      const local=itoLocalTime(data);let k=itoNormal(data.current,itoHalfDayWeather(data,local.slice(0,10),itoMinute(local)));if(k==='thunder')k='rain';if(k==='kotatsu')k='cold';
       if(old&&old.images&&old.images[k])art={dog:Image.fromData(Data.fromBase64String(old.images[k])),icons:old.icons};
       if(art)mark('旧画像');
       }
