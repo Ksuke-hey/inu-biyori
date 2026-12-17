@@ -1,1 +1,78 @@
-const C='ito-v230';const OPTIONAL=['assets/birthday/dog-memory.jpg','assets/birthday/owner-memory.jpg',...['01','10','20','30','40','50','51'].map(n=>'assets/memory/memory-'+n+'.jpg')];const ASSETS=['./','index.html','manifest.json','memory-v22.js','assets/undiscovered.jpg','assets/weather-unavailable.jpg','assets/birthday/dog-home.jpg','assets/birthday/owner-home.jpg',...['sun','cloud','rain','snow','hot','cold','wind','night','newyear','setsubun','hinamatsuri','valentine','dogday','childrensday','tanabata','summerfestival','moonview','halloween','christmas','newyearseve','sakura','sunflower','autumn','winter','thunder','hydrangea','kotatsu','dawn','sunset','midnight','belly','yawn','secondnap','bedhead','outing','ears','flying','lick','bath','welcome','dinner','seasunset','pajamas','nightsnack','campnight','lateawake','futon','dream','sunbathing','walkwait','cosmos'].map(x=>'assets/'+x+'.jpg'),'assets/icon.png','assets/icon-180-v191.png','assets/icon-512-v191.png',...['sun','partly','cloud','fog','rain','snow','thunder','moon','mooncloud','coat','jacket','shirt','umbrella','folded','paw','run','ventilate'].map(x=>'assets/ui/'+x+'.png')];self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(async c=>{await c.addAll(ASSETS);await Promise.allSettled(OPTIONAL.map(x=>c.add(x)));}).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ito-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request,{cache:'no-cache'}).then(async r=>{if(!r.ok)throw Error('network');if(/\/assets\/(memory|birthday)\//.test(new URL(e.request.url).pathname)){try{const c=await caches.open(C);await c.put(e.request,r.clone());}catch(_){}}return r;}).catch(async()=>{const c=await caches.open(C);return (await c.match(e.request,{ignoreSearch:true}))||(e.request.mode==='navigate'?await c.match('index.html'):undefined)||Response.error();}));});
+// Keep the app shell current, but do not block artwork on a network request.
+const SHELL='ito-v231', IMAGES='ito-images-v231';
+const CORE=['./','index.html','manifest.json','memory-v22.js?v=231'];
+const scope=new URL(self.registration.scope);
+const legacyName=async()=>(await caches.keys()).filter(k=>/^ito-v\d+$/.test(k)&&k!==SHELL).sort((a,b)=>Number(b.slice(5))-Number(a.slice(5)))[0];
+self.addEventListener('install',event=>{
+ event.waitUntil((async()=>{
+  const cache=await caches.open(SHELL);
+  await cache.addAll(CORE.map(path=>new Request(new URL(path,scope),{cache:'reload'})));
+  const images=await caches.open(IMAGES);
+  await images.addAll(['assets/preview/weather-unavailable.jpg?v=231','assets/preview/undiscovered.jpg?v=231'].map(path=>new Request(new URL(path,scope),{cache:'reload'})));
+  await self.skipWaiting();
+ })());
+});
+self.addEventListener('activate',event=>{
+ event.waitUntil((async()=>{
+  const previous=await legacyName();
+  // Retain one previous cache for images available offline from Ver.2.3.
+  for(const name of await caches.keys())if(/^ito-v\d+$/.test(name)&&name!==SHELL&&name!==previous)await caches.delete(name);
+  await self.clients.claim();
+ })());
+});
+async function legacyImage(request){
+ const previous=await legacyName();
+ if(previous)return (await caches.open(previous)).match(request,{ignoreSearch:true});
+}
+async function originalForPreview(url){
+ const u=new URL(url);u.pathname=u.pathname.replace('/assets/preview/','/assets/');u.search='';
+ const request=new Request(u);
+ const cache=await caches.open(IMAGES);
+ const found=await cache.match(request,{ignoreSearch:true})||await legacyImage(request);
+ if(found)return found;
+ try{
+  const response=await fetch(request);
+  if(response.ok){try{await cache.put(request,response.clone());}catch(_){}return response;}
+ }catch(_){}
+ return Response.error();
+}
+async function imageResponse(request){
+ const cache=await caches.open(IMAGES);
+ const found=await cache.match(request);
+ if(found)return found;
+ const url=new URL(request.url),preview=url.pathname.includes('/assets/preview/');
+ // All originals are unchanged from 2.3, so reuse the previous cache too.
+ if(!preview){
+  const old=await legacyImage(request);
+  if(old){try{await cache.put(request,old.clone());}catch(_){}return old;}
+ }
+ try{
+  const response=await fetch(request);
+  if(!response.ok)throw Error('image');
+  try{await cache.put(request,response.clone());}catch(_){}
+  return response;
+ }catch(_){
+  // If a new preview is not yet cached, use the existing original while offline.
+  return preview?originalForPreview(url):Response.error();
+ }
+}
+async function shellResponse(request){
+ const cache=await caches.open(SHELL);
+ try{
+  const response=await fetch(request,{cache:'no-cache'});
+  if(!response.ok)throw Error('network');
+  try{await cache.put(request,response.clone());}catch(_){}
+  return response;
+ }catch(_){
+  return (await cache.match(request,{ignoreSearch:true}))||(request.mode==='navigate'?await cache.match(new URL('index.html',scope)):undefined)||Response.error();
+ }
+}
+self.addEventListener('fetch',event=>{
+ const request=event.request,url=new URL(request.url);
+ if(request.method!=='GET'||url.origin!==scope.origin||!url.pathname.startsWith(scope.pathname))return;
+ if(/\/assets\/.*\.(?:jpe?g|png|webp|svg|gif|ico)$/i.test(url.pathname)){
+  event.respondWith(imageResponse(request));
+ }else if(request.mode==='navigate'||/\/(?:index\.html|manifest\.json|memory-v22\.js)$/.test(url.pathname)){
+  event.respondWith(shellResponse(request));
+ }
+});

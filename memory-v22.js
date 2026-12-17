@@ -93,12 +93,12 @@ function memorySelection(v){
  return Array.from({length:Math.min(n,arr.length)},(_,i)=>arr[Math.round(i*(arr.length-1)/Math.max(n-1,1))]);
 }
 function svgText(text,y,size=12,weight=400){return '<text x="180" y="'+y+'" text-anchor="middle" font-size="'+size+'" font-weight="'+weight+'" fill="#674b32">'+esc(text)+'</text>';}
-function memorySVG(v){
+function memorySVG(v,compact=false){
  const uid='mem'+(++memorySequence),title=memoryTitle(v),slots=v.type==='milestone'?MEMORY_SLOTS[v.count]||[]:[],selected=v.type==='milestone'?memorySelection(v):[];
- let inside='<image href="'+memoryAsset(v)+'" x="0" y="0" width="360" height="450" preserveAspectRatio="none"/>';
+ let inside='<image href="'+(compact?previewAsset(memoryAsset(v)):memoryAsset(v))+'" x="0" y="0" width="360" height="450" preserveAspectRatio="none"/>';
  for(let i=0;i<selected.length;i++){
   const pts=slots[i],xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y,id=uid+'-'+i;
-  inside+='<defs><clipPath id="'+id+'"><polygon points="'+pts.map(p=>p.join(',')).join(' ')+'"/></clipPath></defs><image href="'+albumImage(selected[i])+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" preserveAspectRatio="xMidYMid slice" clip-path="url(#'+id+')"/>';
+  inside+='<defs><clipPath id="'+id+'"><polygon points="'+pts.map(p=>p.join(',')).join(' ')+'"/></clipPath></defs><image href="'+albumPreview(selected[i])+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" preserveAspectRatio="xMidYMid slice" clip-path="url(#'+id+')"/>';
  }
  const subtitle=v.type==='milestone'?(v.count===51?'51枚 コンプリート':v.count+'枚記念'):v.role==='dog'&&v.age!==null?v.age+'歳のお祝い':'お誕生日記念';
  function shrink(t,n){return Array.from(t).length>n?Array.from(t).slice(0,n-1).join('')+'…':t;}

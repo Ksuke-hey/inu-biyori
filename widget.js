@@ -369,7 +369,7 @@ function allPartsReady() {
 async function getArt(kind) {
   const cached=readArtPart(kind);
   // ふだんのウィジェット実行では選択画像と小さなアイコンだけを読む。
-  if(cached && (config.runsInWidget || allPartsReady())) return cached;
+  if(cached) return cached;
 
   // 初回のアプリ実行で既存の全画像データから個別キャッシュを準備。
   // 新バージョンの画像データを使用。
@@ -384,10 +384,10 @@ async function getArt(kind) {
   try {
     if(!fm.fileExists(splitArtDir))fm.createDirectory(splitArtDir,true);
     fm.writeString(iconFile,JSON.stringify(art.icons));
-    // ウィジェットが先に実行された場合は今回の1枚だけ保存。
-    const keys=config.runsInWidget?[kind]:artKinds;
+    // 今回表示する1枚だけ保存し、次回以降も個別キャッシュを再利用する。
+    const keys=[kind];
     for(const k of keys)if(typeof art.images[k]==='string')fm.writeString(partPath(k),art.images[k]);
-    console.log(config.runsInWidget?'Art part cached':'Art cache prepared: '+keys.length);
+    console.log('Art part cached');
   } catch(e) {console.log('Art split cache: '+String(e));}
   const img=Image.fromData(Data.fromBase64String(art.images[kind]));
   if(!img)throw new Error('イラスト画像');
