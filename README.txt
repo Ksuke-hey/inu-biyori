@@ -7,7 +7,7 @@
 
 ## アプリを使う
 
-https://ksuke-hey.github.io/inu-biyori/
+https://inu-biyori.github.io/inu-biyori/
 
 ## 主な機能
 
