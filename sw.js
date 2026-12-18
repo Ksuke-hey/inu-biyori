@@ -1,6 +1,6 @@
 // Keep the app shell current, but do not block artwork on a network request.
-const SHELL='ito-v231', IMAGES='ito-images-v231';
-const CORE=['./','index.html','manifest.json','memory-v22.js?v=231'];
+const SHELL='ito-v240', IMAGES='ito-images-v231';
+const CORE=['./','index.html','manifest.json','memory-v22.js?v=240'];
 const scope=new URL(self.registration.scope);
 const legacyName=async()=>(await caches.keys()).filter(k=>/^ito-v\d+$/.test(k)&&k!==SHELL).sort((a,b)=>Number(b.slice(5))-Number(a.slice(5)))[0];
 self.addEventListener('install',event=>{

@@ -1,0 +1,25 @@
+PASS syntax /tmp/inu24web.js
+PASS syntax inu-biyori-v2.4-update/memory-v22.js
+PASS syntax inu-biyori-v2.4-update/sw.js
+PASS syntax widget.js
+PASS 複合天気
+PASS 複合マーク
+PASS 雨の止み時刻
+PASS 散歩時間
+PASS 前日比
+PASS 保存済みホーム順の移行
+PASS 取得済み51枚継承
+PASS 思い出12枚自動作成
+PASS コンプリート51枚維持
+PASS 通常時間6枚
+PASS レア18枚のうち6枚
+PASS レア度均等
+PASS 絵日記に元画像6枚
+PASS 宝箱に元画像6枚
+PASS メモリー再起動復元
+PASS 思い出は通常収集数に含まない
+PASS 左スワイプ
+PASS 右スワイプ
+PASS 端で折返さない
+PASS 縦スクロール除外
+PASS 地図・操作領域除外
