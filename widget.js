@@ -1,6 +1,6 @@
 // いぬ日和 Ver.2.4 — 小・中サイズ共通
 // Scriptableで一度実行して画像を準備。サイズはiPhone、テーマはアプリの設定画面で選択。
-const BASE = 'https://ksuke-hey.github.io/inu-biyori/';
+const BASE = 'https://inu-biyori.github.io/inu-biyori/';
 const VER = 22; // サーバー上の既存画像データのバージョン
 // 2.3.5: beige widget action with native reload fallback.
 const widgetTapRefresh=String(args.widgetAction?.id||'')==='refresh';
