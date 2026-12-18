@@ -41,7 +41,7 @@ const CATEGORY_MEMORIES=[['season','季節','四季の思い出','いろんな�
 const categoryKey=id=>'memory-'+id;
 const META_KEY='ito-album-meta-v24';
 let albumMeta={places:{},favorites:[],unread:[]},detailKey=null,detailFromHome=false,discoveryKey=null;
-function normalizeMeta(v){const m={places:{},favorites:[],unread:[]};if(!v||typeof v!=='object')return m;for(const [k,p] of Object.entries(v.places||{}))if(ALBUM_ITEMS.has(k)&&typeof p==='string'&&p.trim())m.places[k]=p.slice(0,80);for(const f of ['favorites','unread'])if(Array.isArray(v[f]))m[f]=[...new Set(v[f].filter(k=>typeof k==='string'&&(ALBUM_ITEMS.has(k)||/^memory-|^birthday-/.test(k))))];return m;}
+function normalizeMeta(v){const m={places:{},favorites:[],unread:[]};if(!v||typeof v!=='object')return m;for(const [k,p] of Object.entries(v.places||{}))if(ALBUM_ITEMS.has(k)&&typeof p==='string'&&p.trim())m.places[k]=p.slice(0,80);for(const f of ['favorites','unread'])if(Array.isArray(v[f]))m[f]=[...new Set(v[f].filter(k=>typeof k==='string'&&(ALBUM_ITEMS.has(k)||/^memory-|^birthday-|^anniversary-/.test(k))))];return m;}
 function saveMeta(){try{localStorage.setItem(META_KEY,JSON.stringify(albumMeta));}catch(_){albumStorageOK=false;}}
 function categoryCards(id){const group=CATEGORY_MEMORIES.find(x=>x[0]===id)?.[1];return ALBUM_GROUPS.find(x=>x[0]===group)?.[1].map(v=>v[0])||[];}
 function awardCategories(notify){let changed=false;for(const [id] of CATEGORY_MEMORIES){const key=categoryKey(id),cards=categoryCards(id);if(!cards.length||memoryRecords[key]||!cards.every(k=>albumRecords[k]))continue;const last=cards.reduce((a,b)=>albumOrder.indexOf(b)>albumOrder.indexOf(a)?b:a);memoryRecords[key]={type:'category',category:id,date:albumRecords[last],cards:[...cards]};const pos=albumEventOrder.indexOf(last);albumEventOrder.splice(pos<0?albumEventOrder.length:pos+1,0,key);albumMeta.unread.push(key);changed=true;if(notify)showNewArt(key);}if(changed){saveMeta();saveAlbumState();}}
@@ -75,6 +75,8 @@ function normalizeMemories(raw){
    if(cards.length===+v.count)out[key]={type:'milestone',count:+v.count,date:v.date,cards};
   }else if(v.type==='category'&&CATEGORY_MEMORIES.some(c=>c[0]===v.category)&&key===categoryKey(v.category)){
    const cards=categoryCards(v.category);if(cards.length&&Array.isArray(v.cards)&&cards.every(k=>v.cards.includes(k)))out[key]={type:'category',category:v.category,date:v.date,cards};
+  }else if(v.type==='anniversary'&&[30,180,365].includes(+v.days)&&key==='anniversary-'+v.days){
+   out[key]={type:'anniversary',days:+v.days,date:v.date,name:String(v.name||'').slice(0,40)};
   }else if(v.type==='birthday'&&/^birthday-[a-zA-Z0-9_-]{1,70}-\d{4}$/.test(key)&&['dog','owner'].includes(v.role)){
    out[key]={type:'birthday',role:v.role,date:v.date,name:String(v.name||'').slice(0,40),age:Number.isInteger(v.age)&&v.age>=0&&v.age<=150?v.age:null};
   }
@@ -96,10 +98,10 @@ function awardBirthdays(date){
  }
  if(changed)saveAlbumState();
 }
-function memoryTitle(v){return v.type==='category'?CATEGORY_MEMORIES.find(x=>x[0]===v.category)[2]:v.type==='milestone'?MILESTONE_NAMES[v.count]:v.name+'のお誕生日';}
+function memoryTitle(v){if(v.type==='anniversary')return ({30:'はじめの1か月',180:'君と過ごした半年',365:'一緒に過ごした365日'})[v.days];return v.type==='category'?CATEGORY_MEMORIES.find(x=>x[0]===v.category)[2]:v.type==='milestone'?MILESTONE_NAMES[v.count]:v.name+'のお誕生日';}
 function memoryDate(v){return v.date.replace(/-/g,'/');}
-function memoryText(v){return v.type==='category'?CATEGORY_MEMORIES.find(x=>x[0]===v.category)[3]:v.type==='milestone'?MILESTONE_MESSAGES[v.count]:v.role==='dog'?(v.age!==null?v.age+'歳のお誕生日おめでとう！':'お誕生日おめでとう！'):'お誕生日おめでとう！';}
-function memoryAsset(v){return v.type==='category'?'assets/memory/memory-'+v.category+'.jpg':v.type==='milestone'?'assets/memory/memory-'+String(v.count).padStart(2,'0')+'.jpg':'assets/birthday/'+v.role+'-memory.jpg';}
+function memoryText(v){if(v.type==='anniversary')return (v.name?v.name+'さん、':'')+({30:'出会って1か月。これからも一緒に。',180:'晴れの日も雨の日も、ずっと一緒だね。',365:'これからも、たくさんの思い出を。'})[v.days];return v.type==='category'?CATEGORY_MEMORIES.find(x=>x[0]===v.category)[3]:v.type==='milestone'?MILESTONE_MESSAGES[v.count]:v.role==='dog'?(v.age!==null?v.age+'歳のお誕生日おめでとう！':'お誕生日おめでとう！'):'お誕生日おめでとう！';}
+function memoryAsset(v){if(v.type==='anniversary')return 'assets/memory/anniversary-'+v.days+'.jpg';return v.type==='category'?'assets/memory/memory-'+v.category+'.jpg':v.type==='milestone'?'assets/memory/memory-'+String(v.count).padStart(2,'0')+'.jpg':'assets/birthday/'+v.role+'-memory.jpg';}
 // Each picture rectangle is a hand-mapped polygon in the original 360×450 design space.
 const box=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
 const MEMORY_SLOTS={
@@ -120,6 +122,8 @@ function memorySelection(v){
 function svgText(text,y,size=12,weight=400){return '<text x="180" y="'+y+'" text-anchor="middle" font-size="'+size+'" font-weight="'+weight+'" fill="#674b32">'+esc(text)+'</text>';}
 function memorySVG(v,compact=false){
  if(v.type==='category')return categorySVG(v,compact);
+ if(v.type==='anniversary'){const title=memoryTitle(v),msg=Array.from(memoryText(v));const lines=[msg.slice(0,24).join(''),msg.slice(24,48).join('')];return '<svg class="keepsake" viewBox="0 0 360 450" role="img" aria-label="'+esc(title)+'" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="450" fill="#f8efdf"/><image href="'+(compact?previewAsset(memoryAsset(v)):memoryAsset(v))+'" x="0" y="0" width="360" height="360"/>'+svgText(title,380,18,700)+svgText(memoryDate(v),397,11)+svgText(lines[0],419,10)+svgText(lines[1],434,10)+'</svg>';}
+
  const uid='mem'+(++memorySequence),title=memoryTitle(v),slots=v.type==='milestone'?MEMORY_SLOTS[v.count]||[]:[],selected=v.type==='milestone'?memorySelection(v):[];
  let inside='<image href="'+(compact?previewAsset(memoryAsset(v)):memoryAsset(v))+'" x="0" y="0" width="360" height="450" preserveAspectRatio="none"/>';
  for(let i=0;i<selected.length;i++){

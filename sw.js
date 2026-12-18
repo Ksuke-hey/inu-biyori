@@ -1,6 +1,6 @@
 // Keep the app shell current, but do not block artwork on a network request.
-const SHELL='ito-v240', IMAGES='ito-images-v231';
-const CORE=['./','index.html','manifest.json','memory-v22.js?v=240'];
+const SHELL='ito-v250', IMAGES='ito-images-v231';
+const CORE=['./','index.html','manifest.json','memory-v22.js?v=250'];
 const scope=new URL(self.registration.scope);
 const legacyName=async()=>(await caches.keys()).filter(k=>/^ito-v\d+$/.test(k)&&k!==SHELL).sort((a,b)=>Number(b.slice(5))-Number(a.slice(5)))[0];
 self.addEventListener('install',event=>{
@@ -8,7 +8,7 @@ self.addEventListener('install',event=>{
   const cache=await caches.open(SHELL);
   await cache.addAll(CORE.map(path=>new Request(new URL(path,scope),{cache:'reload'})));
   const images=await caches.open(IMAGES);
-  await images.addAll(['assets/preview/weather-unavailable.jpg?v=231','assets/preview/undiscovered.jpg?v=231'].map(path=>new Request(new URL(path,scope),{cache:'reload'})));
+  await Promise.allSettled(['assets/preview/weather-unavailable.jpg?v=231','assets/preview/undiscovered.jpg?v=231'].map(path=>images.add(new Request(new URL(path,scope),{cache:'reload'}))));
   await self.skipWaiting();
  })());
 });

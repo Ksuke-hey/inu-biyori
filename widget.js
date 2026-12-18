@@ -1,4 +1,5 @@
-// いぬ日和 Ver.2.4 — 小・中サイズ共通
+// いぬ日和 Scriptable Widget — Ver.2.5.0
+// 小・中サイズ共通
 // Scriptableで一度実行して画像を準備。サイズはiPhone、テーマはアプリの設定画面で選択。
 const BASE = 'https://inu-biyori.github.io/inu-biyori/';
 const VER = 22; // サーバー上の既存画像データのバージョン
@@ -173,16 +174,13 @@ function itoLocalTime(d,now=Date.now()) {
 }
 function itoMinute(t) {return typeof t==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t)?Number(t.slice(11,13))*60+Number(t.slice(14,16)):NaN;}
 function itoEvent(date) {
-  const y=Number(date.slice(0,4)), md=date.slice(5), n=Number(md.replace('-',''));
-  if(n>=101&&n<=107)return 'newyear';
-  // In 2026–2050, Setsubun is Feb 2 in years congruent to 1 mod 4, otherwise Feb 3.
-  if(n===(y>=2026&&y<=2050&&y%4===1?202:203))return 'setsubun';
-  if(n===214)return 'valentine'; if(n===303)return 'hinamatsuri'; if(n===505)return 'childrensday'; if(n===707)return 'tanabata';
-  if(n>=810&&n<=816)return 'summerfestival'; // provisional annual festival period
-  if(ITO_MOON_DATES[y]===md)return 'moonview'; // 2033 date provisional; table ends in 2050
-  if(n>=1025&&n<=1031)return 'halloween'; if(n===1101)return 'dogday';
-  if(n>=1220&&n<=1225)return 'christmas'; if(n===1231)return 'newyearseve';
-  return null;
+ const n=Number(date.slice(5).replace('-','')),y=+date.slice(0,4);
+ const around=(target)=>Math.abs(Date.parse(date+'T00:00:00Z')-Date.parse(target+'T00:00:00Z'))<=86400000;
+ if(n>=101&&n<=107)return 'newyear';
+ if(around(y+'-02-'+(y>=2026&&y<=2050&&y%4===1?'02':'03')))return 'setsubun';
+ if(n>=213&&n<=215)return 'valentine';if(n>=302&&n<=304)return 'hinamatsuri';if(n>=504&&n<=506)return 'childrensday';if(n>=706&&n<=708)return 'tanabata';
+ if(n>=810&&n<=816)return 'summerfestival';if(ITO_MOON_DATES[y]&&around(y+'-'+ITO_MOON_DATES[y]))return 'moonview';
+ if(n>=1025&&n<=1031)return 'halloween';if(n>=1101&&n<=1103)return 'dogday';if(n>=1220&&n<=1225)return 'christmas';if(n===1231)return 'newyearseve';return null;
 }
 function itoSeason(date) {
   const n=Number(date.slice(5).replace('-',''));
@@ -228,8 +226,8 @@ function itoHalfDayWeather(d,date,minute) {
 function itoNormal(c,representative) {
   const code=c.weather_code;
   if(code>=95)return 'thunder';
-  if(Number.isFinite(c.apparent_temperature)&&c.apparent_temperature<=0)return 'kotatsu';
   if((code>=71&&code<=77)||code===85||code===86)return 'snow';
+  if(Number.isFinite(c.apparent_temperature)&&c.apparent_temperature<=0)return 'kotatsu';
   if(!c.is_day)return 'night';
   if(c.wind_speed_10m>=10)return 'wind';
   const normal=representative||itoWeatherClass(code)||'cloud';
@@ -257,18 +255,18 @@ function itoRare(period,r,d,local) {
   }
   return null;
 }
+function itoPeriod(d,date,m){
+ const a=d.daily||{},i=(a.time||[]).indexOf(date),rise=itoMinute((a.sunrise||[])[i]),set=itoMinute((a.sunset||[])[i]);
+ if(m>=1320||m<Math.min(300,Number.isFinite(rise)?rise-30:300))return 'midnight';
+ if(m<540)return 'dawn';
+ if(Number.isFinite(set)){if(m>=set+30)return 'night';if(m>=set-60)return 'sunset';}
+ return d.current.is_day?'day':'night';
+}
 function itoKind(d,now=Date.now(),rollOverride) {
   const c=d.current,a=d.daily||{},local=itoLocalTime(d,now),date=local.slice(0,10),m=itoMinute(local);
   const birthday=birthdayKind(widgetSettings.profiles,date);if(birthday)return birthday;
   const event=itoEvent(date);if(event)return event;
-  const i=(a.time||[]).indexOf(date);
-  const rise=itoMinute((a.sunrise||[])[i]),set=itoMinute((a.sunset||[])[i]);
-  let period='day';
-  if(m>=1380)period='midnight';
-  else if(Number.isFinite(rise)&&Number.isFinite(set)&&rise+60<set-60){
-    if(m<rise-30)period='midnight';else if(m<rise+60)period='dawn';
-    else if(m>=set+30)period='night';else if(m>=set-60)period='sunset';
-  }else if(!c.is_day){period=m<360?'midnight':'night';}
+  const period=itoPeriod(d,date,m);
   const r=rollOverride===undefined?itoRoll(date,m):rollOverride;
   const rare=itoRare(period,r,d,local);if(rare)return rare;
   if(period!=='day'){
@@ -505,7 +503,7 @@ function makeWidget(data,artwork,artMissing,kind){
     const fallback={sun:'☀',partly:'⛅',cloud:'☁',fog:'≋',rain:'☂',snow:'❄',thunder:'⚡',moon:'☾',mooncloud:'☾',coat:'🧥',jacket:'🧥',shirt:'👕',umbrella:'☂',folded:'☂',paw:'🐾',run:'走',ventilate:'風'};
     t(fallback[key]||'–',x,y,width,height,Math.min(width,height)*.75,false,'center');
   }
-  function drawDaily(v,x,y,width,height){if(v.keys.length===1){icon(v.keys[0]==='unknown'?'fog':v.keys[0],x,y,width,height);return;}const w=(width-5)/2;icon(v.keys[0],x,y,w,height);icon(v.keys[1],x+w+5,y,w,height);t(v.join==='のち'?'›':'·',x+w,y+height*.25,5,height*.55,7,true,'center',MUTED);}
+  function drawDaily(v,x,y,width,height){if(v.keys.length===1){icon(v.keys[0]==='unknown'?'fog':v.keys[0],x,y,width,height);return;}if(v.join==='のち'){const gap=Math.max(6,height*.23),w=(width-gap)/2;icon(v.keys[0],x,y,w,height);icon(v.keys[1],x+w+gap,y,w,height);t('›',x+w,y+height*.18,gap,height*.64,Math.max(8,height*.38),true,'center',MUTED);return;}const main=Math.min(height,width*.72),minor=main*(v.join==='一時'?.55:.76),left=x+(width-main-minor*.46)/2;icon(v.keys[1],left+main*.61,y,minor,minor);icon(v.keys[0],left,y,main,main);}
   const short=(v,n)=>Array.from(String(v)).length>n?Array.from(String(v)).slice(0,n-1).join('')+'…':String(v);
   const name=short(place.name,small?10:13),message=widgetArtMessage(kind,data);
   const display=temp(c.temperature_2m);
