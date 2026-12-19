@@ -1,6 +1,6 @@
 // Keep the app shell current, but do not block artwork on a network request.
-const SHELL='ito-v250', IMAGES='ito-images-v231';
-const CORE=['./','index.html','manifest.json','memory-v22.js?v=250'];
+const SHELL='ito-v260', IMAGES='ito-images-v260';
+const CORE=['./','index.html','manifest.json','memory-v22.js?v=260'];
 const scope=new URL(self.registration.scope);
 const legacyName=async()=>(await caches.keys()).filter(k=>/^ito-v\d+$/.test(k)&&k!==SHELL).sort((a,b)=>Number(b.slice(5))-Number(a.slice(5)))[0];
 self.addEventListener('install',event=>{
@@ -42,7 +42,7 @@ async function imageResponse(request){
  if(found)return found;
  const url=new URL(request.url),preview=url.pathname.includes('/assets/preview/');
  // All originals are unchanged from 2.3, so reuse the previous cache too.
- if(!preview){
+ if(!preview&&!url.pathname.includes('/assets/ui/')){
   const old=await legacyImage(request);
   if(old){try{await cache.put(request,old.clone());}catch(_){}return old;}
  }
