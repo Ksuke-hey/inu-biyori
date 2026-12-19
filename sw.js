@@ -1,5 +1,5 @@
 // Keep the app shell current, but do not block artwork on a network request.
-const SHELL='ito-v261', IMAGES='ito-images-v260';
+const SHELL='ito-v264', IMAGES='ito-images-v260';
 const CORE=['./','index.html','manifest.json','memory-v22.js?v=260'];
 const scope=new URL(self.registration.scope);
 const legacyName=async()=>(await caches.keys()).filter(k=>/^ito-v\d+$/.test(k)&&k!==SHELL).sort((a,b)=>Number(b.slice(5))-Number(a.slice(5)))[0];
@@ -70,6 +70,7 @@ async function shellResponse(request){
 self.addEventListener('fetch',event=>{
  const request=event.request,url=new URL(request.url);
  if(request.method!=='GET'||url.origin!==scope.origin||!url.pathname.startsWith(scope.pathname))return;
+ if(/\/(?:version\.json|widget\.js)$/.test(url.pathname)){event.respondWith(fetch(request,{cache:'no-store'}));return;}
  if(/\/assets\/.*\.(?:jpe?g|png|webp|svg|gif|ico)$/i.test(url.pathname)){
   event.respondWith(imageResponse(request));
  }else if(request.mode==='navigate'||/\/(?:index\.html|manifest\.json|memory-v22\.js)$/.test(url.pathname)){

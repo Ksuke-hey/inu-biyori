@@ -1,4 +1,4 @@
-// いぬ日和 Scriptable Widget — Ver.2.6.2
+// いぬ日和 Scriptable Widget — Ver.2.6.4
 // 小・中サイズ共通
 // Scriptableで一度実行して画像を準備。サイズはiPhone、テーマはアプリの設定画面で選択。
 const BASE = 'https://inu-biyori.github.io/inu-biyori/';
@@ -479,7 +479,7 @@ function widgetLife(c,h,a,i){
     ventilate:['ventilate',c.precipitation>0||wind>=10?'雨・風に注意':t<=5||t>=30||wind>=6?'短時間で換気':'換気しやすい'],
     stars:['moon',clouds===null?'星空：不明':clouds>65?'見えにくい':clouds>35?'雲の合間に':'星空が見えそう']};
 }
-function makeWidget(data,artwork,artMissing,kind){
+function makeRasterWidget(data,artwork,artMissing,kind){
   const c=data.current,h=data.hourly,a=data.daily,small=family==='small',theme=choice.theme;
   const date=c.time.slice(0,10),todayForecast=dayForecast(data,date),label=todayForecast.label,di=Math.max(0,a.time.indexOf(date)),i=Math.max(0,h.time.findIndex(v=>v>=c.time.slice(0,13)+':00'));
   const am=pct(halfDayPop(h,date,0,12)),pm=pct(halfDayPop(h,date,12,24));
@@ -571,11 +571,11 @@ function makeWidget(data,artwork,artMissing,kind){
   w.addSpacer();const footer=w.addStack();footer.layoutHorizontally();if(typeof footer.bottomAlignContent==='function')footer.bottomAlignContent();
   if(artMissing)mark('画像未取得');
   if(small){
-    const stamp=footer.addText(!widgetExecution?'v2.6.2\nOpen-Meteo':notices.includes('保存済み予報')?'保存 '+c.time.slice(11,16)+'\nOpen-Meteo':notices.length?short(notices.join('・'),13)+'\nOpen-Meteo':'気象 '+c.time.slice(11,16)+'\nOpen-Meteo');
+    const stamp=footer.addText(!widgetExecution?'v2.6.4\nOpen-Meteo':notices.includes('保存済み予報')?'保存 '+c.time.slice(11,16)+'\nOpen-Meteo':notices.length?short(notices.join('・'),13)+'\nOpen-Meteo':'気象 '+c.time.slice(11,16)+'\nOpen-Meteo');
     stamp.font=Font.systemFont(7);stamp.textColor=new Color(MUTED);stamp.lineLimit=2;stamp.minimumScaleFactor=.7;stamp.url='https://open-meteo.com/';
   }else{
     footer.addSpacer();
-    const stamp=footer.addText((widgetExecution?'':'v2.6.2  ')+(notices.length?notices.join('・')+' ':'')+footerTime(data));
+    const stamp=footer.addText((widgetExecution?'':'v2.6.4  ')+(notices.length?notices.join('・')+' ':'')+footerTime(data));
     stamp.font=Font.systemFont(8);stamp.textColor=new Color(MUTED);stamp.lineLimit=1;stamp.minimumScaleFactor=.75;
     footer.addSpacer(5);
     const source=footer.addText('Open-Meteo');source.font=Font.systemFont(8);source.textColor=new Color(MUTED);source.url='https://open-meteo.com/';source.lineLimit=1;footer.addSpacer(7);
@@ -584,6 +584,147 @@ function makeWidget(data,artwork,artMissing,kind){
   w.url=BASE+'?from=widget'+(theme==='forecast'&&!small?'#weekly':'#weather');
   w.refreshAfterDate=new Date(Date.now()+(notices.includes('保存済み予報')?10:30)*60000);
   return w;
+}
+// 2.6.3: use actual widget elements rather than a rasterized background for all text.
+function makeNativeWidget(data,artwork,artMissing,kind){
+  const c=data.current,h=data.hourly,a=data.daily,small=family==='small',theme=choice.theme;
+  const date=c.time.slice(0,10),di=Math.max(0,a.time.indexOf(date)),i=Math.max(0,h.time.findIndex(v=>v>=c.time.slice(0,13)+':00'));
+  const am=pct(halfDayPop(h,date,0,12)),pm=pct(halfDayPop(h,date,12,24));
+  const high=temp(a.temperature_2m_max[di]),low=temp(a.temperature_2m_min[di]);
+  const forecast=dayForecast(data,date),display=temp(c.temperature_2m);
+  const red='#bd6458',blue='#678fa7',line='#e3d5be',cache={};
+  const fallback={sun:'☀',partly:'⛅',cloud:'☁',fog:'≋',rain:'☂',snow:'❄',thunder:'⚡',moon:'☾',mooncloud:'☾',coat:'🧥',jacket:'🧥',shirt:'👕',umbrella:'☂',folded:'☂',paw:'🐾',run:'走',ventilate:'風'};
+  const short=(v,n)=>Array.from(String(v)).length>n?Array.from(String(v)).slice(0,n-1).join('')+'…':String(v);
+  let screen=390;
+  try{screen=Device.screenSize().width;}catch(_){}
+  // Conservative widths for iPhone sizes; avoid overflow on smaller screens.
+  const mediumW=screen<360?292:screen<390?321:screen<414?338:screen<428?360:364;
+  const smallW=screen<360?141:screen<390?148:screen<414?158:169;
+  const bodyW=(small?smallW:mediumW)-(small?16:10);
+  const w=new ListWidget();w.setPadding(small?5:4,small?8:5,small?4:3,small?8:5);w.backgroundColor=new Color(BG);w.spacing=0;
+  const body=w.addStack();body.layoutHorizontally();body.centerAlignContent();body.spacing=0;
+  function txt(p,value,fs,bold=false,color=INK,align='left',scale=.75){
+    const t=p.addText(String(value));t.font=bold?Font.boldSystemFont(fs):Font.systemFont(fs);t.textColor=new Color(color);t.lineLimit=1;t.minimumScaleFactor=scale;
+    if(align==='center'&&typeof t.centerAlignText==='function')t.centerAlignText();
+    if(align==='right'&&typeof t.rightAlignText==='function')t.rightAlignText();
+    return t;
+  }
+  function col(p,width,center=false){
+    const q=p.addStack();q.layoutVertically();q.spacing=0;
+    if(width)q.size=new Size(width,0);
+    if(center)q.centerAlignContent();
+    return q;
+  }
+  function row(p){const q=p.addStack();q.layoutHorizontally();q.centerAlignContent();q.spacing=0;return q;}
+  function imageFor(k){
+    if(cache[k])return cache[k];
+    try{const val=artwork?.icons?.[k]||EXTRA_ICONS[k];if(val)cache[k]=Image.fromData(Data.fromBase64String(val));}catch(_){}
+    return cache[k]||null;
+  }
+  function nativeImg(p,img,width,height){
+    if(!img)return false;
+    const ratio=Math.min(width/img.size.width,height/img.size.height);
+    const e=p.addImage(img);e.imageSize=new Size(img.size.width*ratio,img.size.height*ratio);
+    if(typeof e.applyFittingContentMode==='function')e.applyFittingContentMode();
+    if(typeof e.centerAlignImage==='function')e.centerAlignImage();
+    return true;
+  }
+  function icon(p,k,width,height){
+    if(!nativeImg(p,imageFor(k),width,height))txt(p,fallback[k]||'–',Math.min(width,height)*.7,false,INK,'center');
+  }
+  function dog(p,width,height){if(!nativeImg(p,artwork?.dog,width,height))txt(p,'🐾',28,false,INK,'center');}
+  function daily(p,v,width,height){
+    const ks=v.keys.map(k=>k==='unknown'?'fog':k);
+    if(ks.length===1){icon(p,ks[0],Math.min(width,height),height);return;}
+    // Only the small overlapping weather icon is composited; no text is drawn into the widget background.
+    const main=imageFor(ks[0]),minor=imageFor(ks[1]);
+    if(v.join!=='のち'&&main&&minor){
+      const dc=new DrawContext(),S=3;
+      dc.size=new Size(width*S,height*S);dc.opaque=false;dc.respectScreenScale=false;
+      const sz=Math.min(height,width*.72),sm=sz*(v.join==='一時'?.55:.76),left=(width-sz-sm*.46)/2;
+      function paint(im,x,y,ww,hh){const r=Math.min(ww/im.size.width,hh/im.size.height),aw=im.size.width*r,ah=im.size.height*r;dc.drawImageInRect(im,new Rect((x+(ww-aw)/2)*S,(y+(hh-ah)/2)*S,aw*S,ah*S));}
+      paint(minor,left+sz*.61,0,sm,sm);paint(main,left,0,sz,sz);
+      nativeImg(p,dc.getImage(),width,height);return;
+    }
+    const r=row(p),gap=v.join==='のち'?8:1,sz=Math.min(height,(width-gap)/2);
+    icon(r,ks[0],sz,sz);if(v.join==='のち')txt(r,'›',10,true,MUTED,'center');else r.addSpacer(1);
+    icon(r,ks[1],sz,sz);
+  }
+  function range(p,fs){const r=row(p);txt(r,'↑'+high,fs,true,red);r.addSpacer(5);txt(r,'↓'+low,fs,true,blue);}
+  function current(p,width,large){
+    txt(p,short(place.name,small?10:13),large?12.5:10,true);
+    p.addSpacer(1);daily(p,forecast,Math.min(width,large?60:43),large?31:23);
+    txt(p,display,large?(display.length>3?30:38):(display.length>3?20:27),true,INK,'left',.7);
+    txt(p,forecast.label,large?11.5:9,false,INK,'left',.72);
+    p.addSpacer(1);range(p,large?11.5:9);
+    p.addSpacer(1);txt(p,'午前'+am+' 午後'+pm,large?8.5:7.5,false,MUTED,'left',.62);
+  }
+  function day(p,j,width){
+    const k=di+j,name=j===0?'今日':j===1?'明日':a.time[k]?.slice(5).replace('-','/')||'—';
+    const d=col(p,width,true);
+    txt(d,name,small?10:11,true,MUTED,'center');d.addSpacer(3);
+    daily(d,dayForecast(data,a.time[k]),Math.min(width-2,39),small?28:29);d.addSpacer(3);
+    txt(d,temp(a.temperature_2m_max[k]),small?15:16,true,red,'center');
+    txt(d,temp(a.temperature_2m_min[k]),small?12:13,true,blue,'center');
+    d.addSpacer(2);txt(d,pct(a.precipitation_probability_max?.[k]),10,false,MUTED,'center');
+  }
+  const message=widgetArtMessage(kind,data);
+  if(theme==='forecast'){
+    // Header and a native 2-day or 7-day table.
+    const panel=col(body,bodyW);
+    const head=row(panel);dog(head,30,23);head.addSpacer(4);txt(head,short(place.name,13)+(small?'':'  週間予報'),small?11:13,true);head.addSpacer();
+    panel.addSpacer(4);
+    const days=row(panel),n=small?2:7,cw=Math.floor(bodyW/n);
+    for(let j=0;j<n;j++)day(days,j,cw);
+  }else if(theme==='art'&&!small){
+    const leftW=Math.floor((bodyW-6)*.60),rightW=bodyW-6-leftW;
+    const left=col(body,leftW,true);dog(left,leftW,106);left.addSpacer(2);txt(left,short(message,38),10,false,INK,'center',.65);
+    body.addSpacer(6);current(col(body,rightW),rightW,true);
+  }else if(small){
+    const leftW=Math.floor((bodyW-4)*.49),rightW=bodyW-4-leftW;
+    const left=col(body,leftW,true);dog(left,leftW,theme==='art'?91:106);
+    if(theme==='art'){left.addSpacer(1);txt(left,short(message,14),8,false,INK,'center',.65);}
+    body.addSpacer(4);current(col(body,rightW),rightW,false);
+  }else{
+    const gap=4,available=bodyW-gap*2;
+    const leftW=Math.floor(available*.354),middleW=Math.floor(available*.254),rightW=available-leftW-middleW;
+    const left=col(body,leftW,true);dog(left,leftW,108);left.addSpacer(2);txt(left,short(message,30),10,false,INK,'center',.68);
+    body.addSpacer(gap);current(col(body,middleW),middleW,true);body.addSpacer(gap);
+    const right=col(body,rightW);
+    const hours=row(right);hours.spacing=1;const cw=Math.floor((rightW-3)/4);
+    for(let j=0;j<4;j++){
+      const k=i+j*3,one=col(hours,cw,true),hr=forecastHour(h.time[k],c.time);
+      txt(one,hr,hr.length>3?9:10.5,false,MUTED,'center',.72);one.addSpacer(2);
+      icon(one,weatherIcon(h.weather_code[k],h.is_day?.[k]),cw-1,28);
+      one.addSpacer(2);txt(one,temp(h.temperature_2m[k]),15,true,INK,'center');
+    }
+    right.addSpacer(4);const sep=right.addStack();sep.size=new Size(rightW,.7);sep.backgroundColor=new Color(line);right.addSpacer(4);
+    const metrics=widgetLife(c,h,a,i);
+    for(const key of choice.life.slice(0,2)){
+      const m=metrics[key];if(!m)continue;
+      const r=row(right);icon(r,m[0],22,22);r.addSpacer(3);txt(r,short(m[1],13),m[1].length>8?10.5:12,true,INK,'left',.68);right.addSpacer(2);
+    }
+  }
+  w.addSpacer();
+  const footer=w.addStack();footer.layoutHorizontally();footer.spacing=0;if(typeof footer.bottomAlignContent==='function')footer.bottomAlignContent();
+  if(artMissing)mark('画像未取得');
+  if(small){
+    const stamp=footer.addText(!widgetExecution?'v2.6.4\nOpen-Meteo':notices.includes('保存済み予報')?'保存 '+c.time.slice(11,16)+'\nOpen-Meteo':notices.length?short(notices.join('・'),13)+'\nOpen-Meteo':'気象 '+c.time.slice(11,16)+'\nOpen-Meteo');
+    stamp.font=Font.systemFont(7);stamp.textColor=new Color(MUTED);stamp.lineLimit=2;stamp.minimumScaleFactor=.7;stamp.url='https://open-meteo.com/';
+  }else{
+    footer.addSpacer();
+    txt(footer,(widgetExecution?'':'v2.6.4  ')+(notices.length?notices.join('・')+' ':'')+footerTime(data),8,false,MUTED,'left',.75);
+    footer.addSpacer(5);const source=txt(footer,'Open-Meteo',8,false,MUTED);source.url='https://open-meteo.com/';footer.addSpacer(7);
+  }
+  footer.addSpacer();addRefreshButton(footer);
+  w.url=BASE+'?from=widget'+(theme==='forecast'&&!small?'#weekly':'#weather');
+  w.refreshAfterDate=new Date(Date.now()+(notices.includes('保存済み予報')?10:30)*60000);
+  return w;
+}
+
+function makeWidget(data,artwork,artMissing,kind){
+  try{return makeNativeWidget(data,artwork,artMissing,kind);}
+  catch(e){console.log('Native layout fallback: '+String(e));return makeRasterWidget(data,artwork,artMissing,kind);}
 }
 function errorWidget() {
   const w=new ListWidget();w.backgroundColor=new Color(BG);w.setPadding(8,10,7,10);w.url=BASE+'?from=widget#weather';w.refreshAfterDate=new Date(Date.now()+10*60000);
